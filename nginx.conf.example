@@ -1,0 +1,79 @@
+# nginx.conf.example — production nginx configuration for WebAuthn Deploy Gate
+# Replace YOUR_DOMAIN, YOUR_IP, and certificate paths before use.
+#
+# GitHub webhook IP ranges (as of 2024):
+#   192.30.252.0/22
+#   185.199.108.0/22
+#   140.82.112.0/20
+#   143.55.64.0/20
+
+# Rate-limit zones
+limit_req_zone $binary_remote_addr zone=webhook:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=auth:10m    rate=10r/m;
+
+# HTTP → HTTPS redirect
+server {
+    listen 80;
+    listen [::]:80;
+    server_name YOUR_DOMAIN;
+    return 301 https://$host$request_uri;
+}
+
+# Main HTTPS server
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name YOUR_DOMAIN;
+
+    # TLS
+    ssl_certificate     /etc/letsencrypt/live/YOUR_DOMAIN/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/YOUR_DOMAIN/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+    ssl_session_cache   shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # Security headers
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header X-Frame-Options           DENY                                             always;
+    add_header X-Content-Type-Options    nosniff                                          always;
+    add_header Referrer-Policy           "no-referrer"                                    always;
+    add_header Content-Security-Policy   "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'" always;
+
+    # Proxy defaults
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 30s;
+
+    # ── /webhook — GitHub IPs only ──────────────────────────────────────────
+    location /webhook {
+        # GitHub IP ranges
+        allow 192.30.252.0/22;
+        allow 185.199.108.0/22;
+        allow 140.82.112.0/20;
+        allow 143.55.64.0/20;
+        deny all;
+
+        limit_req zone=webhook burst=10 nodelay;
+
+        proxy_pass http://127.0.0.1:8000;
+    }
+
+    # ── /register and /approve — operator IP only ───────────────────────────
+    location ~ ^/(register|approve) {
+        allow YOUR_IP;   # replace with your static IP (e.g. 203.0.113.42)
+        deny all;
+
+        limit_req zone=auth burst=5 nodelay;
+
+        proxy_pass http://127.0.0.1:8000;
+    }
+
+    # ── Everything else (UI, /pending) ──────────────────────────────────────
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+    }
+}

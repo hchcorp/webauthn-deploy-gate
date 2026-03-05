@@ -1,0 +1,5 @@
+flask>=3.0
+webauthn>=2.0.0
+flask-limiter
+gunicorn
+python-dotenv
