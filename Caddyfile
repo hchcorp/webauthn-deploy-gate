@@ -1,0 +1,41 @@
+{
+	# Global options
+	email your-email@example.com
+}
+
+YOUR_DOMAIN {
+	# Webhook — GitHub IPs only
+	@webhook path /webhook
+	handle @webhook {
+		@github_ips remote_ip 192.30.252.0/22 185.199.108.0/22 140.82.112.0/20 143.55.64.0/20
+		handle @github_ips {
+			rate_limit {window 60s} {max_events 30}
+			reverse_proxy deploy-gate:8000
+		}
+		respond "Forbidden" 403
+	}
+
+	# Register + Approve — your IP only
+	@auth_routes path /register/* /approve/*
+	handle @auth_routes {
+		@my_ip remote_ip YOUR_IP
+		handle @my_ip {
+			reverse_proxy deploy-gate:8000
+		}
+		respond "Forbidden" 403
+	}
+
+	# Everything else (UI, /pending)
+	handle {
+		reverse_proxy deploy-gate:8000
+	}
+
+	# Security headers
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'"
+	}
+}

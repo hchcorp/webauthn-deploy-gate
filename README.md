@@ -13,10 +13,10 @@ A self-hosted deployment approval gate that uses WebAuthn (FIDO2) hardware authe
 
 ## Requirements
 
-- Python 3.10+
+- Docker + Docker Compose (recommended)
 - A FIDO2 authenticator (YubiKey, Touch ID, Windows Hello, etc.)
-- nginx (production) or Flask dev server (local testing)
-- A domain with a valid TLS certificate (production WebAuthn requires HTTPS except on `localhost`)
+- A domain pointed at your server (Caddy handles HTTPS automatically)
+- Or: Python 3.10+ for local dev without Docker
 
 ---
 
@@ -41,13 +41,12 @@ docker compose up -d --build
 HOST_PORT=9000 docker compose up -d
 ```
 
-### With nginx + HTTPS (production)
+### Production with Caddy (auto-HTTPS)
 
 ```bash
-# Edit nginx.conf.example — replace YOUR_DOMAIN and YOUR_IP
-# Mount your TLS certs at /etc/letsencrypt
-
-docker compose --profile with-nginx up -d --build
+# Edit Caddyfile — replace YOUR_DOMAIN, YOUR_IP, and email
+docker compose up -d --build
+# Caddy auto-provisions Let's Encrypt certs — zero config
 ```
 
 ### Useful commands
@@ -108,24 +107,18 @@ python3 app.py
 
 ### 1. Provision a server
 
-A single small VPS (1 vCPU / 512 MB RAM) is sufficient.
+A single small VPS (1 vCPU / 512 MB RAM) is sufficient. Only needs Docker.
 
 ```bash
-sudo apt update && sudo apt install -y python3-pip python3-venv nginx certbot python3-certbot-nginx
+curl -fsSL https://get.docker.com | sh
 ```
 
-### 2. Install app
+### 2. Deploy
 
 ```bash
-sudo useradd -m -s /bin/bash deploygate
-sudo -u deploygate bash
-git clone <your-repo> /home/deploygate/app
-cd /home/deploygate/app
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+git clone <your-repo> ~/deploy-gate
+cd ~/deploy-gate
 cp .env.example .env
-# Edit .env with production values
 ```
 
 ### 3. Generate a strong SECRET_KEY
@@ -134,69 +127,32 @@ cp .env.example .env
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Paste the output into `.env` as `SECRET_KEY=<value>`.
-
 ### 4. Set production env vars in `.env`
 
 ```
-FLASK_ENV=production
+SECRET_KEY=<generated above>
+WEBHOOK_SECRET=<same value as GitHub webhook secret>
 RP_ID=your-domain.example.com
 RP_NAME=Deploy Gate
 ORIGIN=https://your-domain.example.com
-SECRET_KEY=<generated above>
-WEBHOOK_SECRET=<same value as GitHub webhook secret>
-DB_PATH=/home/deploygate/app/gate.db
 ```
 
-### 5. Initialise database
+### 5. Configure Caddy
+
+Edit `Caddyfile`:
+- Replace `YOUR_DOMAIN` with your actual domain
+- Replace `YOUR_IP` with your static IP
+- Replace the email address
+
+### 6. Launch
 
 ```bash
-python3 db.py
+docker compose up -d --build
 ```
 
-### 6. Create a systemd service
+That's it. Caddy auto-provisions HTTPS certificates from Let's Encrypt. No certbot, no renewal crons.
 
-```ini
-# /etc/systemd/system/deploygate.service
-[Unit]
-Description=WebAuthn Deploy Gate
-After=network.target
-
-[Service]
-User=deploygate
-WorkingDirectory=/home/deploygate/app
-EnvironmentFile=/home/deploygate/app/.env
-ExecStart=/home/deploygate/app/venv/bin/gunicorn -c gunicorn.conf.py app:app
-Restart=on-failure
-RestartSec=5s
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now deploygate
-sudo systemctl status deploygate
-```
-
-### 7. Configure nginx
-
-```bash
-sudo cp nginx.conf.example /etc/nginx/sites-available/deploygate
-# Edit the file: replace YOUR_DOMAIN and YOUR_IP
-sudo ln -s /etc/nginx/sites-available/deploygate /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-### 8. Obtain TLS certificate
-
-```bash
-sudo certbot --nginx -d your-domain.example.com
-```
-
-### 9. Configure GitHub webhook
+### 7. Configure GitHub webhook
 
 In your repository → Settings → Webhooks → Add webhook:
 
@@ -299,15 +255,15 @@ audit_log (
 ├── .dockerignore
 ├── .env.example          Environment variable template
 ├── .gitignore
-├── Dockerfile            Multi-stage Python 3.12 slim image
+├── Caddyfile             Caddy reverse proxy — auto-HTTPS + IP allowlists
+├── Dockerfile            Python 3.12 slim, non-root user
 ├── README.md
 ├── app.py                Flask application (all routes + WebAuthn logic)
 ├── config.py             Config class (loads from .env)
 ├── db.py                 SQLite helpers + schema init
-├── docker-compose.yml    App + optional nginx with HTTPS
+├── docker-compose.yml    App + Caddy
 ├── gunicorn.conf.py      Gunicorn config (bare metal)
 ├── gunicorn_docker.conf.py  Gunicorn config (Docker — logs to stdout)
-├── nginx.conf.example    nginx HTTPS + IP-allowlist config
 └── requirements.txt
 ```
 
