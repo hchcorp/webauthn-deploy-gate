@@ -1,11 +1,19 @@
 # nginx.conf.example — production nginx configuration for WebAuthn Deploy Gate
 # Replace YOUR_DOMAIN, YOUR_IP, and certificate paths before use.
 #
+# When using docker-compose with --profile with-nginx, the upstream
+# host should be "deploy-gate" (the docker service name) instead of 127.0.0.1.
+#
 # GitHub webhook IP ranges (as of 2024):
 #   192.30.252.0/22
 #   185.199.108.0/22
 #   140.82.112.0/20
 #   143.55.64.0/20
+
+upstream gate_backend {
+    server deploy-gate:8000;   # docker service name
+    # server 127.0.0.1:8000;  # use this if running nginx outside docker
+}
 
 # Rate-limit zones
 limit_req_zone $binary_remote_addr zone=webhook:10m rate=30r/m;
@@ -59,7 +67,7 @@ server {
 
         limit_req zone=webhook burst=10 nodelay;
 
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://gate_backend;
     }
 
     # ── /register and /approve — operator IP only ───────────────────────────
@@ -69,11 +77,11 @@ server {
 
         limit_req zone=auth burst=5 nodelay;
 
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://gate_backend;
     }
 
     # ── Everything else (UI, /pending) ──────────────────────────────────────
     location / {
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://gate_backend;
     }
 }

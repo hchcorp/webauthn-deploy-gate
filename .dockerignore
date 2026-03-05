@@ -1,0 +1,12 @@
+.git
+.gitignore
+*.db
+*.pyc
+__pycache__
+.env
+venv/
+*.log
+README.md
+nginx.conf.example
+docker-compose.yml
+.dockerignore

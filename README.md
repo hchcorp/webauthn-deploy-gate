@@ -20,7 +20,48 @@ A self-hosted deployment approval gate that uses WebAuthn (FIDO2) hardware authe
 
 ---
 
-## Quick start (local dev)
+## Quick start (Docker — recommended)
+
+```bash
+# 1. Clone and enter directory
+git clone <your-repo>
+cd webauthn-deploy-gate
+
+# 2. Configure environment
+cp .env.example .env
+# Edit .env — generate a real SECRET_KEY:
+python3 -c "import secrets; print(secrets.token_hex(32))"
+
+# 3. Build and run
+docker compose up -d --build
+
+# 4. Open http://localhost:8000 and register your key
+
+# Change the port:
+HOST_PORT=9000 docker compose up -d
+```
+
+### With nginx + HTTPS (production)
+
+```bash
+# Edit nginx.conf.example — replace YOUR_DOMAIN and YOUR_IP
+# Mount your TLS certs at /etc/letsencrypt
+
+docker compose --profile with-nginx up -d --build
+```
+
+### Useful commands
+
+```bash
+docker compose logs -f deploy-gate     # follow logs
+docker compose exec deploy-gate python3 db.py  # reinit DB
+docker compose down                    # stop
+docker compose down -v                 # stop + wipe DB volume
+```
+
+---
+
+## Quick start (local dev, no Docker)
 
 ```bash
 # 1. Clone and enter directory
@@ -255,13 +296,17 @@ audit_log (
 
 ```
 .
+├── .dockerignore
 ├── .env.example          Environment variable template
 ├── .gitignore
+├── Dockerfile            Multi-stage Python 3.12 slim image
 ├── README.md
 ├── app.py                Flask application (all routes + WebAuthn logic)
 ├── config.py             Config class (loads from .env)
 ├── db.py                 SQLite helpers + schema init
-├── gunicorn.conf.py      Gunicorn production config
+├── docker-compose.yml    App + optional nginx with HTTPS
+├── gunicorn.conf.py      Gunicorn config (bare metal)
+├── gunicorn_docker.conf.py  Gunicorn config (Docker — logs to stdout)
 ├── nginx.conf.example    nginx HTTPS + IP-allowlist config
 └── requirements.txt
 ```
